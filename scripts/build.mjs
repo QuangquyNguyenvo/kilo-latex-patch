@@ -49,3 +49,23 @@ fs.writeFileSync(cssPath, css);
 
 const files = fs.readdirSync(out, { recursive: true });
 console.log(`built ${files.length} files into dist/kilo-math`);
+
+// Cline: one self-contained IIFE (CSS + woff2 fonts inlined as data: URIs),
+// because files cannot be added to the assets embedded in cline-app.exe.
+const inlineCss = css.replace(/url\(fonts\/([^)]+\.woff2)\)/g, (_m, f) => {
+  const b64 = fs.readFileSync(path.join(out, 'fonts', f)).toString('base64');
+  return `url(data:font/woff2;base64,${b64})`;
+});
+await build({
+  entryPoints: [path.join(root, 'src', 'cline-entry.js')],
+  outfile: path.join(root, 'dist', 'cline-math.js'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: 'chrome120',
+  minify: true,
+  legalComments: 'none',
+  define: { __KLP_CSS__: JSON.stringify(inlineCss) },
+});
+const clineSize = fs.statSync(path.join(root, 'dist', 'cline-math.js')).size;
+console.log(`built dist/cline-math.js (${Math.round(clineSize / 1024)} KB)`);

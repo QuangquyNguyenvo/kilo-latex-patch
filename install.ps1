@@ -57,7 +57,7 @@ function Get-KiloLauncher([string]$exePath) {
 
 $verb = @{ patch = 'Vá'; restore = 'Gỡ vá'; status = 'Kiểm tra' }[$Action]
 Write-Host ''
-Write-Host "Kilo LaTeX Patch - $verb" -ForegroundColor Yellow
+Write-Host "Kilo LaTeX Patch (Kilo Desktop + Cline) - $verb" -ForegroundColor Yellow
 Write-Host ''
 
 # 1. Node.js
@@ -82,24 +82,35 @@ if ($major -lt 18) {
 }
 Write-Note "Node.js v$major"
 
-# 2. Kilo must be closed before patch/restore.
-Write-Step 2 'Đóng Kilo Desktop nếu đang mở'
-$launcher = $null
+# 2. Kilo and Cline must be closed before patch/restore.
+Write-Step 2 'Đóng Kilo Desktop / Cline nếu đang mở'
+$launchers = @()
 if ($Action -ne 'status') {
-    $procs = @(Get-Process -Name 'kilo-desktop' -ErrorAction SilentlyContinue)
-    if ($procs.Count -gt 0) {
-        $ans = Read-Host '      Kilo đang mở. Đóng Kilo để tiếp tục? Chat đang chạy sẽ bị dừng. [Y/n]'
-        if ($ans -match '^[nN]') { Show-Result $false @('Đã huỷ: Kilo vẫn đang mở.'); return }
-        $launcher = Get-KiloLauncher (($procs | Where-Object { $_.Path } | Select-Object -First 1).Path)
-        $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+    $kilo = @(Get-Process -Name 'kilo-desktop' -ErrorAction SilentlyContinue)
+    $cline = @(Get-Process -Name 'cline-app' -ErrorAction SilentlyContinue)
+    $open = @()
+    if ($kilo.Count -gt 0) { $open += 'Kilo' }
+    if ($cline.Count -gt 0) { $open += 'Cline' }
+    if ($open.Count -gt 0) {
+        $names = $open -join ' và '
+        $ans = Read-Host "      $names đang mở. Đóng để tiếp tục? Chat đang chạy sẽ bị dừng. [Y/n]"
+        if ($ans -match '^[nN]') { Show-Result $false @("Đã huỷ: $names vẫn đang mở."); return }
+        if ($kilo.Count -gt 0) {
+            $launchers += Get-KiloLauncher (($kilo | Where-Object { $_.Path } | Select-Object -First 1).Path)
+        }
+        if ($cline.Count -gt 0) {
+            $launchers += ($cline | Where-Object { $_.Path } | Select-Object -First 1).Path
+        }
+        # Cline's helper processes (cline-cli.exe) are closed by the patcher (--close-kilo).
+        @($kilo + $cline) | Stop-Process -Force -ErrorAction SilentlyContinue
         $deadline = (Get-Date).AddSeconds(15)
-        while ((Get-Process -Name 'kilo-desktop' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+        while ((Get-Process -Name 'kilo-desktop', 'cline-app' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 300
         }
         Start-Sleep -Milliseconds 500
-        Write-Note 'Đã đóng Kilo.'
+        Write-Note "Đã đóng $names."
     } else {
-        Write-Note 'Kilo không chạy.'
+        Write-Note 'Kilo và Cline không chạy.'
     }
 } else {
     Write-Note 'Bỏ qua (chỉ kiểm tra).'
@@ -114,7 +125,9 @@ $pkg = Join-Path $tmp 'kilo-latex-patch.tgz'
 $code = 1
 try {
     try {
-        Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing
+        # $env:KLP_PACKAGE = path to a local .tgz (for testing a build before release).
+        if ($env:KLP_PACKAGE) { Copy-Item -LiteralPath $env:KLP_PACKAGE -Destination $pkg }
+        else { Invoke-WebRequest -Uri $url -OutFile $pkg -UseBasicParsing }
     } catch {
         Show-Result $false @('Không tải được bản vá từ GitHub.', 'Kiểm tra mạng rồi chạy lại lệnh.')
         return
@@ -122,7 +135,7 @@ try {
     Write-Note ('{0:N0} KB' -f ((Get-Item $pkg).Length / 1KB))
 
     # 4. Run it. npx.cmd avoids execution-policy blocks on npx.ps1.
-    Write-Step 4 @{ patch = 'Vá Kilo'; restore = 'Gỡ vá Kilo'; status = 'Xem trạng thái' }[$Action]
+    Write-Step 4 @{ patch = 'Vá Kilo / Cline'; restore = 'Gỡ vá Kilo / Cline'; status = 'Xem trạng thái' }[$Action]
     $npx = (Get-Command npx.cmd -ErrorAction SilentlyContinue).Source
     if (-not $npx) { Show-Result $false @('Không tìm thấy npx.cmd (đi kèm Node.js).'); return }
     Write-Host ''
@@ -134,12 +147,13 @@ try {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
 
-# Reopen Kilo if we closed it.
-if ($launcher -and (Test-Path $launcher)) {
-    Start-Process $launcher
-    $reopened = 'Đã mở lại Kilo.'
-} else {
-    $reopened = $null
+# Reopen what we closed.
+$reopened = $null
+foreach ($l in $launchers) {
+    if ($l -and (Test-Path $l)) {
+        Start-Process $l
+        $reopened = 'Đã mở lại app vừa đóng.'
+    }
 }
 
 if ($Action -eq 'status') {
@@ -148,14 +162,14 @@ if ($Action -eq 'status') {
 }
 if ($code -eq 0) {
     $lines = if ($Action -eq 'patch') {
-        @('Chat Kilo giờ hiển thị được công thức LaTeX.', 'Mỗi lần Kilo cập nhật, chạy lại lệnh này.')
+        @('Chat Kilo / Cline giờ hiển thị được công thức LaTeX.', 'Mỗi lần app cập nhật, chạy lại lệnh này.')
     } else {
-        @('Kilo đã trở về bản gốc.')
+        @('Kilo / Cline đã trở về bản gốc.')
     }
     if ($reopened) { $lines += $reopened }
     Show-Result $true $lines
 } else {
-    $lines = @('Xem dòng lỗi màu đỏ phía trên.', 'Kilo được giữ nguyên nếu bước vá chưa xong.')
+    $lines = @('Xem dòng lỗi màu đỏ phía trên.', 'App được giữ nguyên nếu bước vá chưa xong.')
     if ($reopened) { $lines += $reopened }
     Show-Result $false $lines
 }

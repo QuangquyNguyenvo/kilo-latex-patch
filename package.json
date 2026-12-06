@@ -1,7 +1,7 @@
 {
   "name": "kilo-latex-patch",
-  "version": "0.1.2",
-  "description": "Unofficial local patch that adds LaTeX math rendering (KaTeX) to the Kilo Desktop chat on Windows, until Kilo-Org/kilo-desktop#70 is fixed.",
+  "version": "0.2.0",
+  "description": "Unofficial local patch that adds LaTeX math rendering (KaTeX) to the Kilo Desktop and Cline desktop chats on Windows.",
   "type": "module",
   "bin": {
     "kilo-latex-patch": "bin/cli.mjs"
@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/test-render.mjs",
+    "test": "node scripts/test-render.mjs && node scripts/test-cline.mjs",
     "prepack": "npm run build",
     "banners": "node scripts/banners.mjs"
   },
@@ -40,6 +40,7 @@
   "keywords": [
     "kilo",
     "kilo-desktop",
+    "cline",
     "latex",
     "katex",
     "math",
